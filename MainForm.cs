@@ -17,6 +17,8 @@ public sealed class MainForm : Form
     private readonly Label speedValue = new();
     private readonly Label characterCount = new();
     private readonly Button speakButton = new();
+    private readonly Button pauseSpeechButton = new();
+    private readonly Button stopSpeechButton = new();
     private readonly Button listenButton = new();
     private readonly Button stopButton = new();
     private bool listening;
@@ -35,7 +37,15 @@ public sealed class MainForm : Form
         KeyDown += HandleShortcuts;
         BuildInterface();
         LoadVoices();
-        synthesizer.SpeakCompleted += (_, _) => BeginInvoke(() => SetStatus("Hazır", false));
+        synthesizer.SpeakCompleted += (_, e) => BeginInvoke(() =>
+        {
+            UpdateSpeechButtons();
+            // İptal edilen seslendirmede durum mesajını Durdur/Seslendir zaten ayarlar.
+            if (!e.Cancelled) SetStatus("Hazır", false);
+        });
+        // Düğmeler sentezleyicinin gerçek durumuna (Hazır / Konuşuyor / Duraklatıldı) göre güncellenir.
+        synthesizer.StateChanged += (_, _) => { if (IsHandleCreated && !IsDisposed) BeginInvoke(() => UpdateSpeechButtons()); };
+        UpdateSpeechButtons();
         FormClosing += (_, _) => DisposeSpeech();
     }
 
@@ -142,15 +152,19 @@ public sealed class MainForm : Form
         card.RowStyles.Add(new RowStyle(SizeType.Absolute, 36)); card.RowStyles.Add(new RowStyle(SizeType.Absolute, 33)); card.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
         speakButton.Text = "▶  Seslendir"; StyleButton(speakButton, true); speakButton.Width = 137; speakButton.Click += Speak;
-        var save = new Button { Text = "↓  Metni Kaydet", Width = 135, Height = 34, FlatStyle = FlatStyle.Flat, ForeColor = Color.FromArgb(67, 87, 115), BackColor = Color.FromArgb(240, 244, 249), Cursor = Cursors.Hand, Margin = new Padding(8, 0, 0, 0) }; save.FlatAppearance.BorderSize = 0; save.Click += SaveText;
+        pauseSpeechButton.Text = "❚❚  Duraklat"; StyleButton(pauseSpeechButton, false); pauseSpeechButton.Width = 104; pauseSpeechButton.Margin = new Padding(8, 0, 0, 0); pauseSpeechButton.Click += TogglePauseSpeech;
+        stopSpeechButton.Text = "■  Durdur"; StyleButton(stopSpeechButton, false); stopSpeechButton.Width = 88; stopSpeechButton.Margin = new Padding(5, 0, 0, 0); stopSpeechButton.Click += StopSpeech;
+        var save = new Button { Text = "↓  Metni Kaydet", Width = 135, Height = 34, FlatStyle = FlatStyle.Flat, ForeColor = Color.FromArgb(67, 87, 115), BackColor = Color.FromArgb(240, 244, 249), Cursor = Cursors.Hand, Margin = new Padding(12, 0, 0, 0) }; save.FlatAppearance.BorderSize = 0; save.Click += SaveText;
         var clear = new Button { Text = "Temizle", Width = 78, Height = 34, FlatStyle = FlatStyle.Flat, ForeColor = Color.FromArgb(103, 116, 135), BackColor = Color.White, Cursor = Cursors.Hand, Margin = new Padding(5, 0, 0, 0) }; clear.FlatAppearance.BorderSize = 0; clear.Click += (_, _) => input.Clear();
         var speechTips = new ToolTip();
         speechTips.SetToolTip(speakButton, "Kısayol: Ctrl + Enter");
-        actions.Controls.Add(speakButton); actions.Controls.Add(save); actions.Controls.Add(clear); card.Controls.Add(actions, 0, 0);
+        speechTips.SetToolTip(pauseSpeechButton, "Seslendirmeyi duraklatır / devam ettirir");
+        speechTips.SetToolTip(stopSpeechButton, "Seslendirmeyi durdurur");
+        actions.Controls.Add(speakButton); actions.Controls.Add(pauseSpeechButton); actions.Controls.Add(stopSpeechButton); actions.Controls.Add(clear); card.Controls.Add(actions, 0, 0);
         var voiceRow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Padding = new Padding(0, 5, 0, 0) };
         voiceRow.Controls.Add(new Label { Text = "Ses", AutoSize = true, ForeColor = Color.FromArgb(103, 116, 135), Margin = new Padding(0, 5, 8, 0) });
         voicePicker.DropDownStyle = ComboBoxStyle.DropDownList; voicePicker.Width = 210; voicePicker.Height = 27; voicePicker.Margin = new Padding(0, 0, 0, 0); voicePicker.SelectedIndexChanged += (_, _) => { if (voicePicker.SelectedItem is string voiceName) try { synthesizer.SelectVoice(voiceName); } catch (Exception ex) { ShowError("Ses seçilemedi", ex.Message); } };
-        voiceRow.Controls.Add(voicePicker); card.Controls.Add(voiceRow, 0, 1);
+        voiceRow.Controls.Add(voicePicker); voiceRow.Controls.Add(save); card.Controls.Add(voiceRow, 0, 1);
         var speedRow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Padding = new Padding(0, 4, 0, 0) };
         speedRow.Controls.Add(new Label { Text = "Konuşma hızı", AutoSize = true, ForeColor = Color.FromArgb(103, 116, 135), Margin = new Padding(0, 7, 8, 0) });
         speed.Minimum = -5; speed.Maximum = 5; speed.Value = 0; speed.TickStyle = TickStyle.None; speed.Width = 155; speed.Height = 30; speed.ValueChanged += (_, _) => speedValue.Text = speed.Value.ToString(CultureInfo.InvariantCulture);
@@ -195,8 +209,56 @@ public sealed class MainForm : Form
     private void Speak(object? sender, EventArgs e)
     {
         if (string.IsNullOrWhiteSpace(input.Text)) { ShowError("Metin gerekli", "Seslendirmek için önce metin alanına bir şey yazın."); return; }
-        try { synthesizer.SpeakAsyncCancelAll(); synthesizer.Rate = speed.Value; synthesizer.SpeakAsync(input.Text); SetStatus("Metin seslendiriliyor…", false); }
+        try
+        {
+            // Duraklatılmış bir okuma varsa önce devam ettir; aksi hâlde iptal edilen okuma kuyrukta kalır.
+            if (synthesizer.State == SynthesizerState.Paused) synthesizer.Resume();
+            synthesizer.SpeakAsyncCancelAll();
+            synthesizer.Rate = speed.Value;
+            synthesizer.SpeakAsync(input.Text);
+            SetStatus("Metin seslendiriliyor…", false);
+        }
         catch (Exception ex) { ShowError("Seslendirme başlatılamadı", ex.Message); }
+        UpdateSpeechButtons();
+    }
+
+    private void TogglePauseSpeech(object? sender, EventArgs e)
+    {
+        try
+        {
+            if (synthesizer.State == SynthesizerState.Speaking)
+            {
+                synthesizer.Pause();
+                SetStatus("Seslendirme duraklatıldı.", false);
+            }
+            else if (synthesizer.State == SynthesizerState.Paused)
+            {
+                synthesizer.Resume();
+                SetStatus("Metin seslendiriliyor…", false);
+            }
+        }
+        catch (Exception ex) { ShowError("Seslendirme duraklatılamadı", ex.Message); }
+        UpdateSpeechButtons();
+    }
+
+    private void StopSpeech(object? sender, EventArgs e)
+    {
+        try
+        {
+            if (synthesizer.State == SynthesizerState.Paused) synthesizer.Resume();
+            synthesizer.SpeakAsyncCancelAll();
+            SetStatus("Seslendirme durduruldu.", false);
+        }
+        catch (Exception ex) { ShowError("Seslendirme durdurulamadı", ex.Message); }
+        UpdateSpeechButtons();
+    }
+
+    private void UpdateSpeechButtons()
+    {
+        var state = synthesizer.State;
+        pauseSpeechButton.Enabled = state != SynthesizerState.Ready;
+        stopSpeechButton.Enabled = state != SynthesizerState.Ready;
+        pauseSpeechButton.Text = state == SynthesizerState.Paused ? "▶  Devam" : "❚❚  Duraklat";
     }
 
     private void HandleShortcuts(object? sender, KeyEventArgs e)

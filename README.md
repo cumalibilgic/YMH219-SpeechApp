@@ -16,7 +16,7 @@ dotnet restore
 dotnet run
 ```
 
-Metni sol alana yazıp **Seslendir** düğmesine basın. Ses listesinden kurulu bir Windows sesini seçebilir, konuşma hızını ayarlayabilir ve metni `.txt` dosyası olarak kaydedebilirsiniz. Sağdaki **Dinlemeyi Başlat** düğmesi varsayılan mikrofonu açar. Tanınan konuşmalar sonuç alanına eklenir ve saat bilgisiyle geçmiş listesinde tutulur. **Durdur** düğmesi dinlemeyi kapatır.
+Metni sol alana yazıp **Seslendir** düğmesine basın. Okuma sırasında **Duraklat** / **Devam** ile duraklatıp sürdürebilir, **Durdur** ile seslendirmeyi bitirebilirsiniz. Ses listesinden kurulu bir Windows sesini seçebilir, konuşma hızını ayarlayabilir ve metni `.txt` dosyası olarak kaydedebilirsiniz. Sağdaki **Dinlemeyi Başlat** düğmesi varsayılan mikrofonu açar. Tanınan konuşmalar sonuç alanına eklenir ve saat bilgisiyle geçmiş listesinde tutulur. **Durdur** düğmesi dinlemeyi kapatır.
 
 ## Gereksinimler ve sınırlamalar
 
@@ -27,6 +27,7 @@ Metni sol alana yazıp **Seslendir** düğmesine basın. Ses listesinden kurulu 
 ## Temel özellikler
 
 - Metin kutusundaki içeriği seçili ses ve hızla seslendirme
+- Seslendirmeyi duraklatma / devam ettirme ve durdurma (Duraklat, Durdur düğmeleri)
 - Mikrofon üzerinden konuşmayı metne aktarma
 - Dinleme durumunu gösterme, başlatma ve durdurma
 - Tanıma sonuçlarını saat damgasıyla listeleme ve geçmişi temizleme
